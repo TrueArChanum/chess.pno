@@ -2,7 +2,7 @@
 
 //NOTE: 🏗️ UNDER CONSTRUCTION! 🚧
 
-**Twilight_Chess** was once the a Part of my "Optolith Engine"; now it is packaged as a Penetrizzel Native Object (.pno).
+**Twilight_Chess** was once a Part of my "Optolith Engine"; now it is packaged as a Penetrizzel Native Object (.pno).
 
 ---
 
