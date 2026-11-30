@@ -34,7 +34,7 @@ Penetrizzel is designed to boot directly from a USB stick, without requiring an 
 
 ---
 
-### chess.pno features
+### 🫦 chess.pno features
 
 Use Left-Mouse-Button to click a "Piece".
 
