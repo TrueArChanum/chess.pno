@@ -11,7 +11,7 @@ https://github.com/user-attachments/assets/18d80814-e635-4c97-b3e3-6bbe452df682
 ---
 
 <details>
-<summary> ## 💾 About Penetrizzel </summary>
+<summary> ## 💾 About Penetrizzel ## </summary>
 
 chess.pno is part of **Penetrizzel**, a self-contained retro-style gaming platform inspired by the MS-DOS floppy disk era.
 
@@ -36,10 +36,24 @@ Penetrizzel is designed to boot directly from a USB stick, without requiring an 
 
 ### chess.pno features
 
-// TODO IMG
+Use Left-Mouse-Button to click "Pieces".
 
-//TODO blabla
-...
+Use Middle-Mouse-Button to scan "Pieces".
+
+Toggle Sides (White or Black) via F5 Key.
+
+Toggle AI difficulty via F6 Key:
+- Electronic Computer
+- Optronic Computer
+- Positronic Computer
+- Cybertronic Computer
+- Moleculartronic Computer //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
+
+Un-do move via F7 Key.
+
+FEN text input via F8 Key //NOTE: not available yet!
+
+1-versus-1 Multiplayer //NOTE: not available yet!
 
 ---
 
