@@ -10,7 +10,8 @@ https://github.com/user-attachments/assets/18d80814-e635-4c97-b3e3-6bbe452df682
 
 ---
 
-## 💾 About Penetrizzel
+<details>
+<summary> ## 💾 About Penetrizzel </summary>
 
 chess.pno is part of **Penetrizzel**, a self-contained retro-style gaming platform inspired by the MS-DOS floppy disk era.
 
@@ -28,6 +29,10 @@ Penetrizzel is designed to boot directly from a USB stick, without requiring an 
 - **USB:** xHCI, USB Mouse, Keyboard and Mass Storage
 - **Storage:** Flat-Address Storage (FAS)
 - **Applications:** PNO (Penetrizzel Native Object)
+
+</details>
+
+---
 
 ### chess.pno features
 
