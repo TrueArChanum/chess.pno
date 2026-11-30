@@ -43,11 +43,11 @@ Use Middle-Mouse-Button to scan "Pieces".
 Toggle sides (Black or White) via F5 Key.
 
 Toggle AI difficulty via F6 Key:
-- #Electronic Computer
-- #Optronic Computer#
-- #Positronic Computer#
-- #Cybertronic Computer#
-- #Moleculartronic Computer# //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
+- ##Electronic Computer##
+- ##Optronic Computer##
+- ##Positronic Computer##
+- ##Cybertronic Computer##
+- ##Moleculartronic Computer## //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
 
 Un-do move via F7 Key.
 
