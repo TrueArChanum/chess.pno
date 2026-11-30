@@ -2,7 +2,7 @@
 
 //NOTE: 🏗️ UNDER CONSTRUCTION! 🚧
 
-**Twilight_Chess** was once a Part of my "Optolith Engine"; now it is packaged as a Penetrizzel Native Object (.pno).
+**Twilight_Chess** was once a Part of "Optolith Engine"; now it is packaged as a Penetrizzel Native Object (.pno).
 
 ---
 
@@ -89,7 +89,8 @@ chess.pno  clown.pno  wurm.pno
 
 ---
 
-## ⚠️ Limitations
+<details>
+<summary> ⚠️ Limitations </summary>
 
 Penetrizzel is a work in progress.
 
@@ -97,6 +98,8 @@ Penetrizzel is a work in progress.
 - HDA audio support is limited to selected hardware.
 - PNO is still evolving; application loading and execution have some hardcoded limitations.
 - No multitasking or multithreading.
+
+</details>
 
 ---
 
