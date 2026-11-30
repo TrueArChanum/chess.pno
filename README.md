@@ -36,18 +36,18 @@ Penetrizzel is designed to boot directly from a USB stick, without requiring an 
 
 ### chess.pno features
 
-Use Left-Mouse-Button to click "Pieces".
+Use Left-Mouse-Button to click a "Piece".
 
-Use Middle-Mouse-Button to scan "Pieces".
+Use Middle-Mouse-Button to scan a "Piece".
 
 Toggle sides (Black or White) via F5 Key.
 
 Toggle AI difficulty via F6 Key:
-- ##Electronic Computer##
-- ##Optronic Computer##
-- ##Positronic Computer##
-- ##Cybertronic Computer##
-- ##Moleculartronic Computer## //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
+- Electronic Computer
+- Optronic Computer
+- Positronic Computer
+- Cybertronic Computer
+- Moleculartronic Computer //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
 
 Un-do move via F7 Key.
 
