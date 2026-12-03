@@ -78,6 +78,8 @@ bash
 //TODO:
 Build instructions:
 
+## don't forget to make the "build_chess.sh" executable!
+
 ## run
 /emulator ⛧ ./build_chess.sh 
 
