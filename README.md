@@ -51,7 +51,9 @@ Toggle AI difficulty via F6 Key:
 - Cybertronic Computer
 - Moleculartronic Computer
 - Quantumtronic Computer
-  //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
+  
+  //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster!
+  Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
 
 Un-do move via F7 Key. (SPAM IT, if AI interferes...)
 
