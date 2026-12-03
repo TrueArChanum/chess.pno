@@ -119,6 +119,13 @@ typedef enum
 typedef struct
 {
     uint32_t type;
+    /*
+     * For PNO_EVENT_TEXT:
+     * Unicode code point (UTF-32 value).
+     *
+     * For keyboard events:
+     * PNO_KeyCode.
+     */
     uint32_t code;
     int32_t value;
     int32_t x;

@@ -7,7 +7,7 @@
  */
 
 #include "chess_ai.h"
-#include "libc_compat.h" // IWYU pragma: keep
+#include "../../libc_compat.h" // IWYU pragma: keep
 #include "chess_platform.h"
 
 #define INT_MIN INT32_MIN
@@ -108,9 +108,13 @@ static int score_move(const ChessGame* game, const ChessMove* m)
 {
     if (m->is_capture)
     {
+        if (m->is_en_passant)
+            return 1100 + piece_value(PIECE_PAWN);
+
         ChessPiece victim = chess_game_get_piece_at(game, m->to_x, m->to_y);
         return 1000 + piece_value(victim.type);
     }
+
     return 0;
 }
 
@@ -125,8 +129,9 @@ static bool same_move(const ChessMove* a, const ChessMove* b)
 {
     return a->from_x == b->from_x &&
     a->from_y == b->from_y &&
-    a->to_x   == b->to_x   &&
-    a->to_y   == b->to_y;
+    a->to_x == b->to_x &&
+    a->to_y == b->to_y &&
+    a->promotion == b->promotion;
 }
 
 static void store_killer(ChessAI* ai, int ply, const ChessMove* m)

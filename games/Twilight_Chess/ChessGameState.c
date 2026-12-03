@@ -19,10 +19,7 @@
 #include "chess_renderer.h"
 #include "math_utils.h"
 
-// #include "HD_audio.h" // HACK to fix "brrr" caused by AI blocking the CPU...         TODO we need that HACK back!
-// #include "speaker.h"  // HACK ""
-
-#include "libc_compat.h" // IWYU pragma: keep
+#include "../../libc_compat.h" // IWYU pragma: keep
 
 
 enum { CHESS_IDLE_DURATION = 500 };
@@ -440,302 +437,21 @@ static void chess_build_preview_path(ChessGameWrapper* w, const ChessMove* m)
 
 // AI difficulty
 static const char* DIFF_NAMES[] =
-{
-    "Electronic Computer",      // depth 0
-    "Optronic Computer",        // depth 1
-    "Positronic Computer",      // depth 2
-    "Cybertronic Computer",     // depth 3
-    "Moleculartronic Computer"  // depth 4
+{                               // Actual search depth
+    "Electronic Computer",      // 1
+    "Optronic Computer",        // 2
+    "Positronic Computer",      // 3
+    "Cybertronic Computer",     // 4
+    "Moleculartronic Computer", // 5
+    "Quantumtronic Computer"    // 6
+    /*
+    ,
+    "Singularitronic Computer"  // 7    ...maybe in 10 years...
+    */
 };
 
-static const int DIFF_COUNT = 5;
-
-// NOTE: AI is very slow on QEMU; on real hardware "Moleculartronic Computer" is kinda OK fast! guess we dont need CPU 1 atm.
-//TODO current AI does this:
-/*
-update()
-    |
-    +-- chess_ai_compute_move()
-            |
-            +-- minimax()
-            |     |
-            |     +-- thousands/millions of recursive calls
-            |
-            +-- returns  <-- only NOW does the game continue
-
-TODO
-CPU 0                              CPU 1
-─────                              ─────
-Kernel                             AI worker
-  │                                   │
-  │                                   │
-  │  AI request                       │
-  ├──────────────────────────────────>│
-  │                                   │
-  │                              chess_ai_find_best_move()
-  │                                   │
-  │                              minimax / alpha-beta
-  │                                   │
-  │  AI result                        │
-  │<──────────────────────────────────┤
-  │                                   │
-  Apply move                          │
-
-And CPU 0 never waits inside the AI search.
-
-The important distinction
-You don't need:
-
-scheduler
-threads
-thread library
-SDL
-context switching
-
-You essentially create a dedicated CPU worker.
-
-like:
-
-volatile bool ai_request;
-volatile bool ai_finished;
-
-ChessMove ai_result;
-
-Core 1 sits in a loop:
-
-void ai_core_main(void)
-{
-for (;;)
-{
-if (!ai_request)
-    continue;
-
-ai_request = false;
-
-// Work on the private cloned game.
-
-chess_ai_find_best_move(
-    ai,
-    ai_game,
-    &ai_result
-);
-
-ai_finished = true;
-}
-}
-
-Core 0 does:
-
-ai_request = true;
-
-and continues running the game.
-
-big requirement
-Your kernel needs to be able to start Core 1.
-
-On x86 this is normally done using the APIC + INIT/SIPI sequence.
-
-The boot CPU (BSP, your Core 0) starts the other processors (APs).
-
-Conceptually:
-
-BIOS/UEFI
-|
-v
-Core 0 starts kernel
-|
-+---- initialize APIC
-|
-+---- send INIT to Core 1
-|
-+---- send SIPI
-|
-v
-Core 1 starts executing your AP entry point
-
-Then Core 1 can enter:
-
-void ap_main(void)
-{
-
-// CPU 1 is now alive.
-
-chess_ai_worker();
-}
-
-So the difficult part isn't the chess AI.
-
-It's SMP bootstrap.
-
-make the communication even simpler
-Instead of sharing lots of AI state, create a tiny mailbox.
-
-For example:
-
-typedef struct
-{
-volatile bool request;
-volatile bool finished;
-
-ChessGame* game;
-ChessAI* ai;
-
-ChessMove result;
-bool result_valid;
-
-} ChessAIMailbox;
-
-Then:
-
-Core 0
-mailbox.game = chess_game_clone(w->game);
-mailbox.ai = w->ai;
-
-mailbox.result_valid = false;
-mailbox.finished = false;
-
-// Tell Core 1 to start.
-mailbox.request = true;
-
-Core 0 immediately returns to the game loop.
-
-Core 1
-void chess_ai_core_worker(void)
-{
-    for (;;)
-    {
-        if (!mailbox.request)
-            continue;
-
-        mailbox.request = false;
-
-        ChessMove best;
-
-        bool ok = chess_ai_find_best_move(
-            mailbox.ai,
-            mailbox.game,
-            &best
-        );
-
-        if (ok)
-        {
-            mailbox.result = best;
-            mailbox.result_valid = true;
-        }
-        else
-        {
-            mailbox.result_valid = false;
-        }
-
-        chess_game_destroy(mailbox.game);
-        mailbox.game = NULL;
-
-        mailbox.finished = true;
-    }
-}
-
-Core 0 later
-Inside update():
-
-if (mailbox.finished)
-{
-    mailbox.finished = false;
-
-    if (mailbox.result_valid)
-    {
-        w->ai_best_move = mailbox.result;
-        w->ai_move_ready = true;
-    }
-
-    w->ai_thinking = false;
-}
-
-Then your existing preview/animation machinery can take over.
-
-another issue: Core 1 cannot just spin forever
-This:
-
-for (;;)
-{
-if (!request)
-    continue;
-}
-
-works, but Core 1 will consume 100% of one CPU core while waiting.
-
-You actually have a much nicer option on x86:
-
-hlt
-
-Core 1 can sleep until an interrupt arrives.
-
-Conceptually:
-
-for (;;)
-{
-while (!ai_request)
-{
-asm volatile ("hlt");
-}
-
-chess_ai_do_work();
-}
-
-Then:
-
-No AI request
-↓
-Core 1
-↓
-HLT
-↓
-almost no CPU usage
-
-AI requested
-↓
-wake Core 1
-↓
-minimax
-
-You would need to arrange for Core 0 to wake Core 1, typically with an APIC IPI.
-
-That's actually a very kernel-ish solution.
-
-small dedicated subsystem:
-
-smp.c
-smp.h
-    |
-    +-- smp_init()
-    +-- smp_start_cpu(cpu_id)
-    +-- smp_send_ipi(cpu_id, ...)
-
-then:
-
-chess_ai_worker.c
-chess_ai_worker.h
-    |
-    +-- chess_ai_worker_init()
-    +-- chess_ai_worker_request(...)
-    +-- chess_ai_worker_poll(...)
-
-
-Maybe later:
-                 ┌─────────────────┐
-                 │     CPU 0       │
-                 │ Kernel / Game   │
-                 └───────┬─────────┘
-                         │
-            ┌────────────┼────────────┐
-            │            │            │
-            ▼            ▼            ▼
-      ┌──────────┐ ┌──────────┐ ┌──────────┐
-      │  CPU 1   │ │  CPU 2   │ │  CPU 3   │
-      │ Chess AI │ │ Renderer │ │  Audio   │
-      └──────────┘ └──────────┘ └──────────┘
-
-
-*/
+#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
+static const size_t DIFF_COUNT = ARRAY_SIZE(DIFF_NAMES);
 
 static void chess_ai_compute_move(ChessGameWrapper* w)
 {
@@ -744,7 +460,7 @@ static void chess_ai_compute_move(ChessGameWrapper* w)
     w->ai_move_ready = false;
 
     // Clone the current position. Because the AI is synchronous, the real game cannot change while this function is running.
-    ChessGame* ai_game = chess_game_clone(w->game);
+    ChessGame* ai_game = chess_game_clone_for_search(w->game);
 
     if (!ai_game)
     {
@@ -769,7 +485,6 @@ static void chess_ai_compute_move(ChessGameWrapper* w)
 }
 
 #define GLYPH_WIDTH 8
-
 static void wrap_fen_text(const char* src,
                           char out_lines[8][256],
                           int max_width_px,
@@ -1096,6 +811,27 @@ static void chess_draw_dialog_box(ChessGameWrapper* w)
         }
 
         // Blinking cursor > stays on last visible line
+        if ((g_frame_time.ticks / 500u) % 2u == 0u)
+        {
+            int cursor_x;
+            int cursor_y;
+
+            if (fen_count > 0)
+            {
+                const char *last = fen_lines[fen_count - 1];
+
+                cursor_x = text_x + (int)strlen(last) * GLYPH_WIDTH;
+                cursor_y = text_y - line_height;
+            }
+            else
+            {
+                cursor_x = text_x;
+                cursor_y = text_y;
+            }
+
+            chess_renderer_draw_text(RENDERER_LAYER_TEXT, "_", cursor_x, cursor_y, (RendererColor){255, 255, 255, 255});
+        }
+
         /*
         //TODO
         if ((g_frame_time.ticks / 500u) % 2u == 0u) {
@@ -1576,39 +1312,161 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
     //     return;
     // }
 
+
+
+
+
+
     if (w->fen_input_active)
     {
-        if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+        char text[256];
+        int len;
+
+        /* Cancel */
+        if (input_pressed(INPUT_BUTTON_ESCAPE) ||
+            input_pressed(INPUT_BUTTON_CANCEL))
         {
             w->fen_input_active = false;
             w->dialog_active = false;
+
+            input_text_stop();
+            input_text_clear();
+
             return;
         }
 
-        if (input_pressed(INPUT_BUTTON_BACKSPACE) && w->fen_input_len > 0)
-        {
-            --w->fen_input_len;
-            w->fen_input_buffer[w->fen_input_len] = '\0';
-        }
-
-        if (input_pressed(INPUT_BUTTON_CONFIRM))
+        /* Backspace */
+        if (input_pressed(INPUT_BUTTON_BACKSPACE))
         {
             if (w->fen_input_len > 0)
             {
-                chess_game_load_fen(w->game, w->fen_input_buffer);
-                chess_sync_piece_render_positions(w);
-                w->legal_count = 0;
-                w->animating_move = false;
-                w->fen_input_active = false;
-                w->dialog_active = true;
-                safe_strcpy_trunc(w->dialog_text, sizeof(w->dialog_text), "FEN load requested.");
+                --w->fen_input_len;
+
+                w->fen_input_buffer[w->fen_input_len] = '\0';
             }
+
+            return;
+        }
+
+        /*
+         * Transfer incoming text.
+         *
+         * The platform input buffer contains newly received
+         * characters. The game buffer stores the complete FEN.
+         */
+        len = input_get_text(text, sizeof(text));
+
+        if (len > 0)
+        {
+            int capacity = (int)sizeof(w->fen_input_buffer);
+            int remaining = capacity - w->fen_input_len - 1;
+
+            if (len > remaining)
+                len = remaining;
+
+            if (len > 0)
+            {
+                memcpy(
+                    w->fen_input_buffer + w->fen_input_len,
+                    text,
+                    (size_t)len
+                );
+
+                w->fen_input_len += len;
+
+                w->fen_input_buffer[w->fen_input_len] = '\0';
+            }
+
+            input_text_clear();
+        }
+
+        /* Confirm */
+        if (input_pressed(INPUT_BUTTON_CONFIRM) ||
+            input_pressed(INPUT_BUTTON_ENTER))
+        {
+            if (w->fen_input_len > 0)
+            {
+                bool loaded = chess_game_load_fen(
+                    w->game,
+                    w->fen_input_buffer
+                );
+
+                if (loaded)
+                {
+                    chess_sync_piece_render_positions(w);
+
+                    w->legal_count = 0;
+                    w->animating_move = false;
+                    w->preview_active = false;
+                    w->ai_thinking = false;
+                    w->ai_move_ready = false;
+
+                    chess_game_clear_selection(w->game);
+
+                    safe_strcpy_trunc(
+                        w->dialog_text,
+                        sizeof(w->dialog_text),
+                                      "FEN loaded."
+                    );
+                }
+                else
+                {
+                    safe_strcpy_trunc(
+                        w->dialog_text,
+                        sizeof(w->dialog_text),
+                                      "Invalid FEN."
+                    );
+                }
+
+                w->dialog_active = true;
+            }
+
+            w->fen_input_active = false;
+
+            input_text_stop();
+            input_text_clear();
 
             return;
         }
 
         return;
     }
+
+
+
+    // if (w->fen_input_active)
+    // {
+    //     if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+    //     {
+    //         w->fen_input_active = false;
+    //         w->dialog_active = false;
+    //         return;
+    //     }
+    //
+    //     if (input_pressed(INPUT_BUTTON_BACKSPACE) && w->fen_input_len > 0)
+    //     {
+    //         --w->fen_input_len;
+    //         w->fen_input_buffer[w->fen_input_len] = '\0';
+    //     }
+    //
+    //     if (input_pressed(INPUT_BUTTON_CONFIRM))
+    //     {
+    //         if (w->fen_input_len > 0)
+    //         {
+    //             chess_game_load_fen(w->game, w->fen_input_buffer);
+    //             chess_sync_piece_render_positions(w);
+    //             w->legal_count = 0;
+    //             w->animating_move = false;
+    //             w->fen_input_active = false;
+    //             w->dialog_active = true;
+    //             safe_strcpy_trunc(w->dialog_text, sizeof(w->dialog_text), "FEN load requested.");
+    //         }
+    //
+    //         return;
+    //     }
+    //
+    //     return;
+    // }
 
     // MOUSE POSITION / HOVER
     {
@@ -1672,7 +1530,7 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
         chess_ai_destroy(w->ai);
 
         {
-            ChessAIConfig cfg = { .max_depth = w->ai_difficulty };
+            ChessAIConfig cfg = { .max_depth = w->ai_difficulty + 1 };
             w->ai = chess_ai_create(&cfg);
         }
 
@@ -1708,10 +1566,34 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
 
     if (input_pressed(INPUT_BUTTON_F8))
     {
-        safe_strcpy_trunc(w->dialog_text, sizeof(w->dialog_text), "FEN text input is not available in this PNO build.");
+        w->fen_input_active = true;
+        w->fen_input_len = 0;
+
+        memset(
+            w->fen_input_buffer,
+            0,
+            sizeof(w->fen_input_buffer)
+        );
+
+        input_text_stop();
+        input_text_clear();
+        input_text_start();
+
+        safe_strcpy_trunc(
+            w->dialog_text,
+            sizeof(w->dialog_text),
+                          "Enter FEN"
+        );
+
         w->dialog_active = true;
         return;
     }
+    // if (input_pressed(INPUT_BUTTON_F8))
+    // {
+    //     safe_strcpy_trunc(w->dialog_text, sizeof(w->dialog_text), "FEN text input is not available in this PNO build.");
+    //     w->dialog_active = true;
+    //     return;
+    // }
 
     if (input_pressed(INPUT_BUTTON_F9))
     {
@@ -2409,8 +2291,9 @@ GameStateInterface* create_chess_game_state(void)
     w->base.on_exit      = chess_on_exit;
 
     // AI CONFIG
-    w->ai_difficulty = 3; // default = Cybertronic Computer (depth 3)
-    ChessAIConfig ai_cfg = { .max_depth = w->ai_difficulty };
+    w->ai_difficulty = 3 - 1; // default = Positronic Computer (search depth 3)
+    ChessAIConfig ai_cfg = { .max_depth = w->ai_difficulty + 1 };
+
     w->ai = chess_ai_create(&ai_cfg);
     w->ai_plays_white = false;
     w->ai_plays_black = true;

@@ -16,10 +16,9 @@ Opening book support
  */
 
 #include "chess_game.h"
-#include "libc_compat.h"
+#include "../../libc_compat.h"
 #include "chess_platform.h"
 
-static ChessGame scratch_game; // NOTE: for multiple AI threads, switch to a thread‑local scratch buffer.
 
 typedef struct
 {
@@ -39,6 +38,8 @@ typedef struct
     int prev_king_black_x, prev_king_black_y;
 
     ChessTurn prev_turn;
+
+    ChessPiece castling_rook;
 
 } ChessHistoryEntry;
 
@@ -65,6 +66,25 @@ struct ChessGame
     int halfmove_clock;
     int fullmove_number;
 };
+
+typedef struct
+{
+    ChessPiece board[8][8];
+    int king_white_x, king_white_y;
+    int king_black_x, king_black_y;
+
+} ChessAttackState;
+
+typedef struct
+{
+    int count;
+    int x[5], y[5];
+    ChessPiece pieces[5];
+    int king_white_x, king_white_y;
+    int king_black_x, king_black_y;
+
+} ChessAttackUndo;
+
 
 float lerp(float a, float b, float t)
 {
@@ -157,7 +177,8 @@ static void chess_game_setup_startpos(ChessGame* game)
 }
 
 // Attack detection (for check / castling / legality)
-static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor by)
+
+static int square_attacked_on_board(const ChessPiece board[8][8], int x, int y, ChessColor by)
 {
     // 1) Pawn attacks
     int dir = (by == CHESS_WHITE) ? 1 : -1;
@@ -170,13 +191,13 @@ static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor
     {
         if (px1 >= 0)
         {
-            const ChessPiece* p = &g->board[py][px1];
+            const ChessPiece* p = &board[py][px1];
             if (p->type == PIECE_PAWN && p->color == by)
                 return 1;
         }
         if (px2 < 8)
         {
-            const ChessPiece* p = &g->board[py][px2];
+            const ChessPiece* p = &board[py][px2];
             if (p->type == PIECE_PAWN && p->color == by)
                 return 1;
         }
@@ -193,7 +214,7 @@ static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor
 
         // NOTE: faster than: if (nx >= 0 && nx < 8)
         if ((unsigned)nx < 8 && (unsigned)ny < 8) {
-            const ChessPiece* p = &g->board[ny][nx];
+            const ChessPiece* p = &board[ny][nx];
             if (p->type == PIECE_KNIGHT && p->color == by)
                 return 1;
         }
@@ -208,7 +229,7 @@ static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor
         int nx = x + kx_off[i];
         int ny = y + ky_off[i];
         if ((unsigned)nx < 8 && (unsigned)ny < 8) {
-            const ChessPiece* p = &g->board[ny][nx];
+            const ChessPiece* p = &board[ny][nx];
             if (p->type == PIECE_KING && p->color == by)
                 return 1;
         }
@@ -225,7 +246,7 @@ static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor
 
         while ((unsigned)nx < 8 && (unsigned)ny < 8)
         {
-            const ChessPiece* p = &g->board[ny][nx];
+            const ChessPiece* p = &board[ny][nx];
 
             if (p->type != PIECE_NONE)
             {
@@ -250,7 +271,7 @@ static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor
 
         while ((unsigned)nx < 8 && (unsigned)ny < 8)
         {
-            const ChessPiece* p = &g->board[ny][nx];
+            const ChessPiece* p = &board[ny][nx];
 
             if (p->type != PIECE_NONE)
             {
@@ -265,6 +286,11 @@ static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor
     }
 
     return 0;
+}
+
+static int square_attacked_by_color(const ChessGame* g, int x, int y, ChessColor by)
+{
+    return square_attacked_on_board(g->board, x, y, by);
 }
 
 // Public API
@@ -298,6 +324,31 @@ ChessGame* chess_game_clone(const ChessGame* src)
     if (!clone) return NULL;
 
     memcpy(clone, src, sizeof(ChessGame));
+
+    return clone;
+}
+
+ChessGame* chess_game_clone_for_search(const ChessGame* src)
+{
+    if (!src) return NULL;
+
+    ChessGame* clone = (ChessGame*)chess_platform_alloc(sizeof(ChessGame), 16u);
+    if (!clone) return NULL;
+
+    memcpy(clone->board, src->board, sizeof(clone->board));
+    clone->turn = src->turn;
+    clone->history_count = 0;   // NOTE: This is intentional.
+    clone->sel_x = 0;
+    clone->sel_y = 0;
+    clone->has_selection = false;
+    clone->king_white_x = src->king_white_x;
+    clone->king_white_y = src->king_white_y;
+    clone->king_black_x = src->king_black_x;
+    clone->king_black_y = src->king_black_y;
+    clone->ep_x = src->ep_x;
+    clone->ep_y = src->ep_y;
+    clone->halfmove_clock = src->halfmove_clock;
+    clone->fullmove_number = src->fullmove_number;
 
     return clone;
 }
@@ -465,14 +516,25 @@ void chess_game_to_fen(const ChessGame* game, char* out, size_t out_size)
     out[out_size - 1] = '\0';
 }
 
-void chess_game_load_fen(ChessGame* game, const char* fen)
+//void chess_game_load_fen(ChessGame* game, const char* fen)
+bool chess_game_load_fen(ChessGame* game, const char* fen)
 {
-    if (!game || !fen) return;
+    // if (!game || !fen) return;
+    //
+    // // Recognize the special keyword
+    // if (strcmp(fen, "startpos") == 0) {
+    //     chess_game_setup_startpos(game);
+    //     return;
+    // }
 
-    // Recognize the special keyword
-    if (strcmp(fen, "startpos") == 0) {
+    if (!game || !fen)
+        return false;
+
+    // Recognize special keyword.
+    if (strcmp(fen, "startpos") == 0)
+    {
         chess_game_setup_startpos(game);
-        return;
+        return true;
     }
 
     // Otherwise parse full FEN
@@ -624,6 +686,7 @@ void chess_game_load_fen(ChessGame* game, const char* fen)
     if (!ok)
         game->fullmove_number = 1;
 
+    return true;
 }
 
 // Check / mate / stalemate
@@ -639,33 +702,28 @@ bool chess_game_is_in_check(const ChessGame* game, ChessColor color) {
     return square_attacked_by_color(game, kx, ky, attacker);
 }
 
+// Forward declare
+static int chess_game_generate_legal_moves_for_side(const ChessGame* game,
+                                                    ChessColor side,
+                                                    ChessMove* out,
+                                                    int max_moves);
+
 bool chess_game_is_checkmate(const ChessGame* game, ChessColor color)
 {
-    if (!chess_game_is_in_check(game, color))
+    if (!game || !chess_game_is_in_check(game, color))
         return false;
 
     ChessMove moves[CHESS_MAX_MOVES];
-
-    ChessGame tmp = *game;
-    tmp.turn = (color == CHESS_WHITE) ? TURN_WHITE : TURN_BLACK;
-
-    int count = chess_game_generate_legal_moves(&tmp, moves, CHESS_MAX_MOVES);
-
-    return (count == 0);
+    return chess_game_generate_legal_moves_for_side(game, color, moves, CHESS_MAX_MOVES) == 0;
 }
 
 bool chess_game_is_stalemate(const ChessGame* game, ChessColor color)
 {
-    if (chess_game_is_in_check(game, color))
+    if (!game || chess_game_is_in_check(game, color))
         return false;
 
     ChessMove moves[CHESS_MAX_MOVES];
-
-    ChessGame tmp = *game;
-    tmp.turn = (color == CHESS_WHITE) ? TURN_WHITE : TURN_BLACK;
-
-    int count = chess_game_generate_legal_moves(&tmp, moves, CHESS_MAX_MOVES);
-    return (count == 0);
+    return chess_game_generate_legal_moves_for_side(game, color, moves, CHESS_MAX_MOVES) == 0;
 }
 
 static inline void add_move_safe(ChessMove* out, int* count, int max_moves,
@@ -970,7 +1028,7 @@ static void generate_king_moves(const ChessGame* g,
                     add_move_safe(out, count, max_moves,
                                   x, y, 6, rank,
                                   PIECE_NONE, false, true, false);
-                    }
+                }
             }
         }
     }
@@ -994,102 +1052,123 @@ static void generate_king_moves(const ChessGame* g,
                     add_move_safe(out, count, max_moves,
                                   x, y, 2, rank,
                                   PIECE_NONE, false, true, false);
-                    }
                 }
+            }
         }
     }
 }
 
-// apply on a temporary copy (for legality test)
-static void apply_move_on_copy(ChessGame* tmp, const ChessMove* m)
+static void attack_state_save_square(const ChessAttackState* state, ChessAttackUndo* undo, int x, int y)
 {
+    for (int i = 0; i < undo->count; i++)
+        if (undo->x[i] == x && undo->y[i] == y)
+            return;
 
-    ChessPiece* from = &tmp->board[m->from_y][m->from_x];
-    ChessPiece* to   = &tmp->board[m->to_y][m->to_x];
+    int i = undo->count++;
+    undo->x[i] = x;
+    undo->y[i] = y;
+    undo->pieces[i] = state->board[y][x];
+}
 
-    // Copy piece (small struct copy)
-    ChessPiece moved = *from;
+static void attack_state_make_move(ChessAttackState* state, const ChessMove* m, ChessAttackUndo* undo)
+{
+    int fx = m->from_x, fy = m->from_y;
+    int tx = m->to_x, ty = m->to_y;
+    ChessPiece moved = state->board[fy][fx];
 
-    // En passant
+    undo->count = 0;
+    undo->king_white_x = state->king_white_x;
+    undo->king_white_y = state->king_white_y;
+    undo->king_black_x = state->king_black_x;
+    undo->king_black_y = state->king_black_y;
+
+    attack_state_save_square(state, undo, fx, fy);
+    attack_state_save_square(state, undo, tx, ty);
+
     if (m->is_en_passant)
     {
-        int dir = (moved.color == CHESS_WHITE) ? -1 : 1;
-        ChessPiece* cap = &tmp->board[m->to_y + dir][m->to_x];
-        cap->type = PIECE_NONE;
-        cap->flags = 0;
+        int dir = moved.color == CHESS_WHITE ? -1 : 1;
+        attack_state_save_square(state, undo, tx, ty + dir);
     }
 
-    // Move piece
-    *to = moved;
-    from->type  = PIECE_NONE;
-    from->flags = 0;
+    int rank = moved.color == CHESS_WHITE ? 0 : 7;
+    int rook_from_x = tx == 6 ? 7 : 0;
+    int rook_to_x = tx == 6 ? 5 : 3;
 
-    // Promotion
+    if (m->is_castling)
+    {
+        attack_state_save_square(state, undo, rook_from_x, rank);
+        attack_state_save_square(state, undo, rook_to_x, rank);
+    }
+
+    if (m->is_en_passant)
+    {
+        int dir = moved.color == CHESS_WHITE ? -1 : 1;
+        ChessPiece* captured = &state->board[ty + dir][tx];
+        captured->type = PIECE_NONE;
+        captured->flags = 0;
+    }
+
+    state->board[ty][tx] = moved;
+    state->board[fy][fx].type = PIECE_NONE;
+    state->board[fy][fx].flags = 0;
+
     if (m->promotion != PIECE_NONE)
-        to->type = m->promotion;
+        state->board[ty][tx].type = m->promotion;
 
-    // Mark piece as having moved
-    piece_set_has_moved(to, true);
-
-    // Update king position
     if (moved.type == PIECE_KING)
     {
         if (moved.color == CHESS_WHITE)
         {
-            tmp->king_white_x = m->to_x;
-            tmp->king_white_y = m->to_y;
-        } else
+            state->king_white_x = tx;
+            state->king_white_y = ty;
+        }
+        else
         {
-            tmp->king_black_x = m->to_x;
-            tmp->king_black_y = m->to_y;
+            state->king_black_x = tx;
+            state->king_black_y = ty;
         }
     }
 
-    // Castling
     if (m->is_castling)
     {
-        int rank = (moved.color == CHESS_WHITE) ? 0 : 7;
+        ChessPiece* rook_from = &state->board[rank][rook_from_x];
+        ChessPiece* rook_to = &state->board[rank][rook_to_x];
 
-        if (m->to_x == 6)
-        {
-            // Kingside
-            ChessPiece* rook_from = &tmp->board[rank][7];
-            ChessPiece* rook_to   = &tmp->board[rank][5];
-
-            *rook_to = *rook_from;
-            rook_from->type  = PIECE_NONE;
-            rook_from->flags = 0;
-
-            piece_set_has_moved(rook_to, true);
-        } else
-        {
-            // Queenside
-            ChessPiece* rook_from = &tmp->board[rank][0];
-            ChessPiece* rook_to   = &tmp->board[rank][3];
-
-            *rook_to = *rook_from;
-            rook_from->type  = PIECE_NONE;
-            rook_from->flags = 0;
-
-            piece_set_has_moved(rook_to, true);
-        }
+        *rook_to = *rook_from;
+        rook_from->type = PIECE_NONE;
+        rook_from->flags = 0;
     }
-
-    // Flip turn
-    tmp->turn = (tmp->turn == TURN_WHITE) ? TURN_BLACK : TURN_WHITE;
 }
 
-int chess_game_generate_legal_moves(const ChessGame* game,
-                                    ChessMove* out,
-                                    int max_moves)
+static void attack_state_unmake_move(ChessAttackState* state, const ChessAttackUndo* undo)
+{
+    for (int i = 0; i < undo->count; i++)
+        state->board[undo->y[i]][undo->x[i]] = undo->pieces[i];
+
+    state->king_white_x = undo->king_white_x;
+    state->king_white_y = undo->king_white_y;
+    state->king_black_x = undo->king_black_x;
+    state->king_black_y = undo->king_black_y;
+}
+
+static int attack_state_is_in_check(const ChessAttackState* state, ChessColor color)
+{
+    int kx = color == CHESS_WHITE ? state->king_white_x : state->king_black_x;
+    int ky = color == CHESS_WHITE ? state->king_white_y : state->king_black_y;
+    return square_attacked_on_board(state->board, kx, ky, (ChessColor)(color ^ 1));
+}
+
+static int chess_game_generate_legal_moves_for_side(const ChessGame* game,
+                                                    ChessColor side,
+                                                    ChessMove* out,
+                                                    int max_moves)
 {
     if (!game || !out || max_moves <= 0)
         return 0;
 
     if (max_moves > CHESS_MAX_MOVES)
         max_moves = CHESS_MAX_MOVES;
-
-    ChessColor side = (game->turn == TURN_WHITE) ? CHESS_WHITE : CHESS_BLACK;
 
     // 1) Generate pseudo-legal moves
     ChessMove pseudo[CHESS_MAX_MOVES];
@@ -1143,18 +1222,38 @@ int chess_game_generate_legal_moves(const ChessGame* game,
     filtering:
     {
         int legal_count = 0;
+        ChessAttackState test;
+
+        memcpy(test.board, game->board, sizeof(test.board));
+        test.king_white_x = game->king_white_x;
+        test.king_white_y = game->king_white_y;
+        test.king_black_x = game->king_black_x;
+        test.king_black_y = game->king_black_y;
 
         for (int i = 0; i < pseudo_count && legal_count < max_moves; i++)
         {
-            scratch_game = *game;
-            apply_move_on_copy(&scratch_game, &pseudo[i]);
+            ChessAttackUndo undo;
+            attack_state_make_move(&test, &pseudo[i], &undo);
 
-            if (!chess_game_is_in_check(&scratch_game, side))
+            if (!attack_state_is_in_check(&test, side))
                 out[legal_count++] = pseudo[i];
+
+            attack_state_unmake_move(&test, &undo);
         }
 
         return legal_count;
     }
+}
+
+int chess_game_generate_legal_moves(const ChessGame* game,
+                                    ChessMove* out,
+                                    int max_moves)
+{
+    if (!game)
+        return 0;
+
+    ChessColor side = game->turn == TURN_WHITE ? CHESS_WHITE : CHESS_BLACK;
+    return chess_game_generate_legal_moves_for_side(game, side, out, max_moves);
 }
 
 bool chess_game_apply_move(ChessGame* game, const ChessMove* move)
@@ -1168,21 +1267,51 @@ bool chess_game_apply_move(ChessGame* game, const ChessMove* move)
     ChessPiece* to = get_piece_mut(game, move->to_x, move->to_y);
     if (!to) return false;
 
-    // Fill history entry (compact)
+    ChessPiece moved = *from;
+
+    ChessPiece* ep_capture = NULL;
+    ChessPiece* rook_from = NULL;
+    ChessPiece* rook_to = NULL;
+
+    int rank = moved.color == CHESS_WHITE ? 0 : 7;
+
+    if (move->is_en_passant)
+    {
+        int dir = moved.color == CHESS_WHITE ? -1 : 1;
+
+        ep_capture = get_piece_mut(game, move->to_x, move->to_y + dir);
+
+        if (!ep_capture || ep_capture->type != PIECE_PAWN || ep_capture->color == moved.color || to->type != PIECE_NONE)    return false;
+    }
+
+    if (move->is_castling)
+    {
+        int rook_x    = move->to_x == 6 ? 7 : move->to_x == 2 ? 0 : -1;
+        int rook_to_x = move->to_x == 6 ? 5 : move->to_x == 2 ? 3 : -1;
+
+        if (moved.type != PIECE_KING || move->from_y != rank || move->to_y != rank || rook_x < 0)   return false;
+
+        rook_from = get_piece_mut(game, rook_x, rank);
+        rook_to   = get_piece_mut(game, rook_to_x, rank);
+
+        if (!rook_from || !rook_to || rook_from->type != PIECE_ROOK || rook_from->color != moved.color || rook_to->type != PIECE_NONE)  return false;
+    }
+
     ChessHistoryEntry* h = &game->history[game->history_count];
 
-    h->move   = *move;
+    h->move = *move;
     h->from_x = move->from_x;
     h->from_y = move->from_y;
-    h->to_x   = move->to_x;
-    h->to_y   = move->to_y;
+    h->to_x = move->to_x;
+    h->to_y = move->to_y;
 
-    h->moved_from = *from;      // original piece (with flags)
-    h->captured   = *to;        // piece on target square (may be PIECE_NONE)
+    h->moved_from = moved;
+    h->captured = move->is_en_passant ? *ep_capture : *to;
+    h->castling_rook = move->is_castling ? *rook_from : (ChessPiece){0};
 
-    h->prev_ep_x            = game->ep_x;
-    h->prev_ep_y            = game->ep_y;
-    h->prev_halfmove_clock  = game->halfmove_clock;
+    h->prev_ep_x = game->ep_x;
+    h->prev_ep_y = game->ep_y;
+    h->prev_halfmove_clock = game->halfmove_clock;
     h->prev_fullmove_number = game->fullmove_number;
 
     h->prev_king_white_x = game->king_white_x;
@@ -1192,116 +1321,64 @@ bool chess_game_apply_move(ChessGame* game, const ChessMove* move)
 
     h->prev_turn = game->turn;
 
-    // Apply move on board
+    int is_pawn_move = moved.type == PIECE_PAWN;
+    int is_capture = move->is_capture;
 
-    ChessPiece moved = *from;
-
-    int is_pawn_move = (moved.type == PIECE_PAWN);
-    int is_capture   = move->is_capture;
-
-    // En passant capture
     if (move->is_en_passant)
-    {
-        int dir = (moved.color == CHESS_WHITE) ? -1 : 1;
-        ChessPiece* cap = get_piece_mut(game, move->to_x, move->to_y + dir);
-        if (cap) {
-            h->captured = *cap;   // real captured pawn
-            clear_piece(cap);
-        }
-    }
+        clear_piece(ep_capture);
 
-    // Normal move / capture
     *to = moved;
     clear_piece(from);
 
-    // Promotion
     if (move->promotion != PIECE_NONE)
-    {
         to->type = move->promotion;
-    }
 
-    // Mark moved piece
     piece_set_has_moved(to, true);
 
-    // Update king position
     if (to->type == PIECE_KING)
     {
         if (to->color == CHESS_WHITE)
         {
             game->king_white_x = move->to_x;
             game->king_white_y = move->to_y;
-        } else
+        }
+        else
         {
             game->king_black_x = move->to_x;
             game->king_black_y = move->to_y;
         }
     }
 
-    // Castling: move rook as well
     if (move->is_castling)
     {
-        int rank = (to->color == CHESS_WHITE) ? 0 : 7;
-
-        // Kingside castle (to_x == 6)
-        if (move->to_x == 6)
-        {
-            ChessPiece* rook_from = get_piece_mut(game, 7, rank);
-            ChessPiece* rook_to   = get_piece_mut(game, 5, rank);
-
-            if (!rook_from || !rook_to)
-                return false;  // invalid board state
-
-            *rook_to = *rook_from;
-            clear_piece(rook_from);
-            piece_set_has_moved(rook_to, true);
-        }
-        // Queenside castle (to_x == 2)
-        else if (move->to_x == 2) {
-            ChessPiece* rook_from = get_piece_mut(game, 0, rank);
-            ChessPiece* rook_to   = get_piece_mut(game, 3, rank);
-
-            if (!rook_from || !rook_to)
-                return false;
-
-            *rook_to = *rook_from;
-            clear_piece(rook_from);
-            piece_set_has_moved(rook_to, true);
-        }
+        *rook_to = *rook_from;
+        clear_piece(rook_from);
+        piece_set_has_moved(rook_to, true);
     }
 
-    // Halfmove clock
     if (is_pawn_move || is_capture)
-    {
         game->halfmove_clock = 0;
-    } else
-    {
+    else
         game->halfmove_clock++;
-    }
 
-    // Reset en passant
     game->ep_x = -1;
     game->ep_y = -1;
 
-    // Set new en passant target if a pawn moved two squares
-    if (is_pawn_move && (move->from_y == 1 && move->to_y == 3 && moved.color == CHESS_WHITE))
+    if (is_pawn_move && moved.color == CHESS_WHITE && move->from_y == 1 && move->to_y == 3)
     {
         game->ep_x = move->to_x;
         game->ep_y = 2;
-
-    } else if (is_pawn_move && (move->from_y == 6 && move->to_y == 4 && moved.color == CHESS_BLACK))
+    }
+    else if (is_pawn_move && moved.color == CHESS_BLACK && move->from_y == 6 && move->to_y == 4)
     {
         game->ep_x = move->to_x;
         game->ep_y = 5;
     }
 
-    // Fullmove number
     if (game->turn == TURN_BLACK)
-    {
         game->fullmove_number++;
-    }
 
-    // Switch turn
-    game->turn = (game->turn == TURN_WHITE) ? TURN_BLACK : TURN_WHITE;
+    game->turn = game->turn == TURN_WHITE ? TURN_BLACK : TURN_WHITE;
 
     game->history_count++;
     return true;
@@ -1309,69 +1386,63 @@ bool chess_game_apply_move(ChessGame* game, const ChessMove* move)
 
 bool chess_game_undo_move(ChessGame* game)
 {
-    if (!game) return false;
-    if (game->history_count == 0) return false;
+    if (!game || game->history_count == 0) return false;
 
     game->history_count--;
-    ChessHistoryEntry* h = &game->history[game->history_count];
 
+    ChessHistoryEntry* h = &game->history[game->history_count];
     const ChessMove* m = &h->move;
 
-    // Restore global state
-    game->ep_x            = h->prev_ep_x;
-    game->ep_y            = h->prev_ep_y;
-    game->halfmove_clock  = h->prev_halfmove_clock;
+    game->ep_x = h->prev_ep_x;
+    game->ep_y = h->prev_ep_y;
+    game->halfmove_clock = h->prev_halfmove_clock;
     game->fullmove_number = h->prev_fullmove_number;
-    game->turn            = h->prev_turn;
+    game->turn = h->prev_turn;
 
     game->king_white_x = h->prev_king_white_x;
     game->king_white_y = h->prev_king_white_y;
     game->king_black_x = h->prev_king_black_x;
     game->king_black_y = h->prev_king_black_y;
 
-    // Restore pieces
     ChessPiece* from = &game->board[h->from_y][h->from_x];
-    ChessPiece* to   = &game->board[h->to_y][h->to_x];
+    ChessPiece* to = &game->board[h->to_y][h->to_x];
 
-    // Clear both squares first
     clear_piece(from);
     clear_piece(to);
 
-    // Put moved piece back to origin
     *from = h->moved_from;
 
-    // Restore captured piece
     if (m->is_en_passant)
     {
-        // Captured pawn was not on 'to' square, but behind it
-        int dir = (h->moved_from.color == CHESS_WHITE) ? -1 : 1;
+        int dir = h->moved_from.color == CHESS_WHITE ? -1 : 1;
+
         ChessPiece* cap_sq = &game->board[h->to_y + dir][h->to_x];
+
         *cap_sq = h->captured;
-        clear_piece(to); // 'to' square should be empty after undoing en passant
-    } else
+    }
+    else
     {
-        // Normal capture (or no capture)
         *to = h->captured;
     }
 
-    // Undo castling rook move
     if (m->is_castling)
     {
-        int rank = (h->moved_from.color == CHESS_WHITE) ? 0 : 7;
+        int rank = h->moved_from.color == CHESS_WHITE ? 0 : 7;
 
         if (m->to_x == 6)
         {
-            // Kingside: rook moved from 7 -> 5, so undo 5 -> 7
             ChessPiece* rook_from = &game->board[rank][5];
-            ChessPiece* rook_to   = &game->board[rank][7];
-            *rook_to = *rook_from;
+            ChessPiece* rook_to = &game->board[rank][7];
+
+            *rook_to = h->castling_rook;
             clear_piece(rook_from);
-        } else if (m->to_x == 2)
+        }
+        else if (m->to_x == 2)
         {
-            // Queenside: rook moved from 0 -> 3, so undo 3 -> 0
             ChessPiece* rook_from = &game->board[rank][3];
-            ChessPiece* rook_to   = &game->board[rank][0];
-            *rook_to = *rook_from;
+            ChessPiece* rook_to = &game->board[rank][0];
+
+            *rook_to = h->castling_rook;
             clear_piece(rook_from);
         }
     }
@@ -1409,7 +1480,6 @@ int chess_game_get_legal_moves_for_selected(const ChessGame* game, ChessMove* ou
     ChessMove all[CHESS_MAX_MOVES];
     int total = chess_game_generate_legal_moves(game, all, CHESS_MAX_MOVES);
 
-    //SDL_Log("DEBUG: total pseudo legal = %d", total);
     if (total < 0 || total > CHESS_MAX_MOVES) return 0;
 
     int count = 0;

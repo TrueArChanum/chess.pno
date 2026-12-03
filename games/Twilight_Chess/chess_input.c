@@ -16,6 +16,8 @@ static bool g_mouse_seen;
 static int g_previous_mouse_x;
 static int g_previous_mouse_y;
 
+static bool g_text_input_active;
+
 typedef struct
 {
     uint32_t key;
@@ -88,6 +90,7 @@ bool input_init(void)
     g_previous_mouse_y = 0;
     g_mouse_seen = false;
     g_initialized = true;
+    g_text_input_active = false;
     return true;
 }
 
@@ -96,6 +99,7 @@ void input_shutdown(void)
     memset(&g_input, 0, sizeof(g_input));
     g_initialized = false;
     g_mouse_seen = false;
+    g_text_input_active = false;
 }
 
 void input_update(void)
@@ -112,7 +116,6 @@ void input_update(void)
         input_sample_key(g_key_map[i].button, g_key_map[i].key);
 
     input_merge_key(INPUT_BUTTON_CONFIRM, PNO_KEY_ENTER);
-    input_merge_key(INPUT_BUTTON_CONFIRM, PNO_KEY_SPACE);
     input_merge_key(INPUT_BUTTON_CANCEL, PNO_KEY_ESCAPE);
 
     mx = chess_platform_mouse_x();
@@ -202,13 +205,75 @@ bool input_mouse_middle(void)   { return g_input.mouse.middle; }
 bool input_mouse_right(void)    { return g_input.mouse.right; }
 bool input_mouse_present(void)  { return g_input.mouse.present; }
 
+// PNO_EVENT_TEXT.code contains a Unicode code point. FEN uses ASCII, so accept printable ASCII only.
+static void input_pno_append_char(char c)
+{
+    size_t capacity = sizeof(g_input.text);
+    size_t len;
+
+    if (!g_initialized || !g_text_input_active)
+        return;
+
+    if (g_input.text_length < 0)
+        return;
+
+    len = (size_t)g_input.text_length;
+
+    if (len >= capacity - 1u)
+        return;
+
+    g_input.text[len] = c;
+    g_input.text[len + 1u] = '\0';
+
+    g_input.text_length++;
+}
+
+void input_pno_text_event(uint32_t codepoint)
+{
+    if (!g_initialized || !g_text_input_active)
+        return;
+
+    // FEN is ASCII.
+    if (codepoint < 0x20u || codepoint > 0x7Eu)
+        return;
+
+    input_pno_append_char((char)codepoint);
+}
+
+void input_text_clear(void)
+{
+    if (!g_initialized)
+        return;
+
+    memset(g_input.text, 0, sizeof(g_input.text));
+    g_input.text_length = 0;
+}
+
+void input_text_start(void)
+{
+    if (!g_initialized)
+        return;
+
+    g_text_input_active = true;
+}
+
+void input_text_stop(void)
+{
+    g_text_input_active = false;
+}
+
 int input_get_text(char *out, int out_size)
 {
     int count;
 
-    if (out == NULL || out_size <= 0)   return 0;
+    if (out == NULL || out_size <= 0)
+        return 0;
 
     count = g_input.text_length;
+
+    if (count < 0)
+        count = 0;
+
     if (count >= out_size)
         count = out_size - 1;
 
@@ -216,29 +281,11 @@ int input_get_text(char *out, int out_size)
         memcpy(out, g_input.text, (size_t)count);
 
     out[count] = '\0';
+
     return count;
-}
-
-void input_text_start(void) {}
-void input_text_stop(void) {}
-
-void input_text_clear(void)
-{
-    g_input.text_length = 0;
-    g_input.text[0] = '\0';
 }
 
 bool input_quit_requested(void)
 {
     return chess_platform_quit_requested();
 }
-
-void input_pno_key_event(uint32_t key, bool pressed)
-{
-    (void)key;
-    (void)pressed;
-}
-
-void input_pno_end_frame(void) {}
-
-

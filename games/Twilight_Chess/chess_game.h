@@ -108,10 +108,12 @@ ChessGame* chess_game_create(const ChessGameConfig* cfg);
 void       chess_game_destroy(ChessGame* game);
 
 ChessGame* chess_game_clone(const ChessGame* src);
+ChessGame* chess_game_clone_for_search(const ChessGame* src);
 
 // Game flow
 void       chess_game_reset(ChessGame* game);
-void       chess_game_load_fen(ChessGame* game, const char* fen);
+//void       chess_game_load_fen(ChessGame* game, const char* fen);
+bool        chess_game_load_fen(ChessGame* game, const char* fen);
 
 // Turn
 ChessTurn  chess_game_get_turn(const ChessGame* game);

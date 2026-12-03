@@ -184,10 +184,123 @@ static void intro_button_confirm(void)
     chess_audio_play("menu_open");
 }
 
-/*
-TODO limitation: the multiplayer submenu and IP-entry screen still need their own input pass.
-In particular, input_text_start() is currently a no-op because the PNO event path does not yet provide text input.
-*/
+static bool intro_valid_ipv4(const char *ip)
+{
+    unsigned int part = 0;
+    unsigned int digits = 0;
+    int count = 0;
+
+    if (!ip || !*ip)
+        return false;
+
+    while (*ip)
+    {
+        if (*ip >= '0' && *ip <= '9')
+        {
+            part = part * 10u + (unsigned int)(*ip - '0');
+
+            if (part > 255u || ++digits > 3u)
+                return false;
+        }
+        else if (*ip == '.')
+        {
+            if (digits == 0 || count >= 3)
+                return false;
+
+            ++count;
+            part = 0;
+            digits = 0;
+        }
+        else
+        {
+            return false;
+        }
+
+        ++ip;
+    }
+
+    return (digits > 0 && count == 3);
+}
+
+static void intro_update_ip_entry(
+    ChessIntroState *s,
+    GameStateInterface *self,
+    int mx,
+    int my)
+{
+    char text[64];
+
+    int len = input_get_text(text, sizeof(text));
+
+    /* Transfer incoming characters */
+    if (len > 0)
+    {
+        for (int i = 0; i < len; ++i)
+        {
+            char c = text[i];
+
+            if (!((c >= '0' && c <= '9') || c == '.'))
+                continue;
+
+            if (s->ip_len >= 15)
+                break;
+
+            if (s->ip_len >= (int)sizeof(s->ip_buffer) - 1)
+                break;
+
+            s->ip_buffer[s->ip_len++] = c;
+            s->ip_buffer[s->ip_len] = '\0';
+        }
+
+        input_text_clear();
+    }
+
+    /* Backspace */
+    if (input_pressed(INPUT_BUTTON_BACKSPACE))
+    {
+        if (s->ip_len > 0)
+        {
+            --s->ip_len;
+            s->ip_buffer[s->ip_len] = '\0';
+        }
+
+        return;
+    }
+
+    s->btn_connect.hovered =
+        point_in_button(&s->btn_connect, mx, my);
+
+    /* Connect */
+    if (input_pressed(INPUT_BUTTON_CONFIRM) ||
+        input_pressed(INPUT_BUTTON_ENTER) ||
+        (input_pressed(INPUT_BUTTON_MOUSE_LEFT) &&
+         s->btn_connect.hovered))
+    {
+        // if (s->ip_len <= 0)
+        //     return;
+        if (s->ip_len <= 0 || !intro_valid_ipv4(s->ip_buffer))
+            return;
+
+        intro_button_confirm();
+
+        s->net = chessnet_connect(
+            s->ip_buffer,
+            NET_PORT);
+
+        if (s->net != NULL)
+        {
+            input_text_stop();
+            input_text_clear();
+
+            s->menu_mode = INTRO_MENU_NET_HOST_WAIT;
+        }
+
+        return;
+    }
+
+    (void)self;
+}
+
 static void update(GameStateInterface *self, uint32_t dt)
 {
     ChessIntroState *s = (ChessIntroState *)self;
@@ -214,6 +327,15 @@ static void update(GameStateInterface *self, uint32_t dt)
 
     if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
     {
+        if (s->menu_mode == INTRO_MENU_NET_JOIN_IP)
+        {
+            input_text_stop();
+            input_text_clear();
+
+            s->ip_buffer[0] = '\0';
+            s->ip_len = 0;
+        }
+
         if (s->menu_mode != INTRO_MENU_MAIN)
         {
             s->menu_mode = INTRO_MENU_MAIN;
@@ -325,6 +447,59 @@ static void update(GameStateInterface *self, uint32_t dt)
 
         return;
     }
+
+
+    if (s->menu_mode == INTRO_MENU_NET_SELECT)
+    {
+        s->btn_host_game.hovered =
+        point_in_button(&s->btn_host_game, mx, my);
+
+        s->btn_join_game.hovered =
+        point_in_button(&s->btn_join_game, mx, my);
+
+        if (input_pressed(INPUT_BUTTON_MOUSE_LEFT))
+        {
+            if (s->btn_host_game.hovered)
+            {
+                intro_button_confirm();
+
+                if (!s->net)
+                    s->net = chessnet_host(NET_PORT);
+
+                if (s->net)
+                    s->menu_mode = INTRO_MENU_NET_HOST_WAIT;
+
+                return;
+            }
+
+            if (s->btn_join_game.hovered)
+            {
+                intro_button_confirm();
+
+                s->ip_buffer[0] = '\0';
+                s->ip_len = 0;
+
+                input_text_clear();
+                input_text_start();
+
+                s->menu_mode = INTRO_MENU_NET_JOIN_IP;
+
+                return;
+            }
+        }
+
+        return;
+    }
+
+    if (s->menu_mode == INTRO_MENU_NET_JOIN_IP)
+    {
+        intro_update_ip_entry(s, self, mx, my);
+        return;
+    }
+
+
+
+
 
     if (s->menu_mode == INTRO_MENU_NET_HOST_WAIT)
     {

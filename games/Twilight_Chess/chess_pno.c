@@ -146,8 +146,14 @@ static void PNO_ABI_CALL chess_pno_update(void *program_state, uint32_t delta_ti
 static void PNO_ABI_CALL chess_pno_event(void *program_state, const PNO_Event *event)
 {
     ChessPNOState *st = (ChessPNOState *)program_state;
-    if (st == NULL || st->tag != CHESS_PNO_STATE_TAG || !st->initialized || event == NULL) return;
+
+    if (st == NULL || st->tag != CHESS_PNO_STATE_TAG || !st->initialized || event == NULL)
+        return;
+
     chess_platform_handle_event(event);
+
+    if (event->type == PNO_EVENT_TEXT)
+        input_pno_text_event(event->code);
 }
 
 static void PNO_ABI_CALL chess_pno_deactivate(void *program_state)
