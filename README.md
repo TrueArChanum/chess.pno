@@ -47,13 +47,17 @@ Toggle sides (Black or White) via F5 Key.
 Toggle AI difficulty via F6 Key:
 - Electronic Computer
 - Optronic Computer
-- Positronic Computer
+- Positronic Computer (default)
 - Cybertronic Computer
-- Moleculartronic Computer //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
+- Moleculartronic Computer
+- Quantumtronic Computer
+  //WARNING: only use this setting if u actually have a powerful Computer... and not a Toaster! Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
 
-Un-do move via F7 Key.
+Un-do move via F7 Key. (SPAM IT, if AI interferes...)
 
-FEN text input via F8 Key //NOTE: not available yet!
+FEN text input via F8 Key
+
+FEN TEST via F9 Key
 
 1-versus-1 Multiplayer //NOTE: not available yet!
 
