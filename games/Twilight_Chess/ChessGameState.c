@@ -443,11 +443,8 @@ static const char* DIFF_NAMES[] =
     "Positronic Computer",      // 3
     "Cybertronic Computer",     // 4
     "Moleculartronic Computer", // 5
-    "Quantumtronic Computer"    // 6
-    /*
-    ,
-    "Singularitronic Computer"  // 7    ...maybe in 10 years...
-    */
+    "Quantumtronic Computer",   // 6
+    "Singularitronic Computer"  // 7    ❤️‍🔥 💻 🔥
 };
 
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
@@ -1117,6 +1114,15 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
 
     if (!w->game)   return;
 
+    // Terminate the game.
+    if (input_pressed(INPUT_BUTTON_ESCAPE))
+    {
+        w->ai_thinking = false;
+        w->ai_move_ready = false;
+        (void)chess_platform_request_exit();
+        return;
+    }
+
     float dt = delta_ms / 1000.0f;
 
     w->anim_t += dt;
@@ -1155,13 +1161,30 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
     // GAME OVER / WAITING FOR ACK  Wait for ENTER/CONFIRM or ESC/CANCEL.
     if (w->waiting_for_ack)
     {
-        if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+        // if (input_pressed(INPUT_BUTTON_ESCAPE))
+        // {
+        //     w->ai_thinking = false;
+        //     w->ai_move_ready = false;
+        //     (void)chess_platform_request_exit();
+        //     return;
+        // }
+
+        if (input_pressed(INPUT_BUTTON_CANCEL))
         {
             w->ai_thinking = false;
             w->ai_move_ready = false;
             self->finished = true;
             return;
         }
+    // if (w->waiting_for_ack)
+    // {
+    //     if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+    //     {
+    //         w->ai_thinking = false;
+    //         w->ai_move_ready = false;
+    //         self->finished = true;
+    //         return;
+    //     }
 
         if (input_pressed(INPUT_BUTTON_CONFIRM) || input_pressed(INPUT_BUTTON_MOUSE_LEFT))
         {
@@ -1323,8 +1346,8 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
         int len;
 
         /* Cancel */
-        if (input_pressed(INPUT_BUTTON_ESCAPE) ||
-            input_pressed(INPUT_BUTTON_CANCEL))
+        //if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+        if (input_pressed(INPUT_BUTTON_CANCEL))
         {
             w->fen_input_active = false;
             w->dialog_active = false;
@@ -1381,8 +1404,7 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
         }
 
         /* Confirm */
-        if (input_pressed(INPUT_BUTTON_CONFIRM) ||
-            input_pressed(INPUT_BUTTON_ENTER))
+        if (input_pressed(INPUT_BUTTON_CONFIRM) || input_pressed(INPUT_BUTTON_ENTER))
         {
             if (w->fen_input_len > 0)
             {
@@ -1502,11 +1524,11 @@ static void update(GameStateInterface* self, uint32_t delta_ms)
         }
     }
 
-    if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
-    {
-        self->finished = true;
-        return;
-    }
+    // if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+    // {
+    //     self->finished = true;
+    //     return;
+    // }
 
     if (input_pressed(INPUT_BUTTON_F5))
     {
@@ -2231,6 +2253,19 @@ static void chess_on_exit(GameStateInterface* self)
     chess_platform_free(w);
 }
 
+static uint32_t chess_generate_seed(void)
+{
+    uint32_t seed = chess_platform_ticks() ^ 0x5457494Cu;
+
+    seed ^= seed >> 16;
+    seed *= 0x7FEB352Du;
+    seed ^= seed >> 15;
+    seed *= 0x846CA68Bu;
+    seed ^= seed >> 16;
+
+    return seed ? seed : 0xA341316Cu;
+}
+
 //DE-BUG
 // #include "kprintf.h"
 
@@ -2242,21 +2277,25 @@ GameStateInterface* create_chess_game_state(void)
     // pool_get_stats(&before);
     //DE-BUG
 
-    // ChessGameWrapper* w = (ChessGameWrapper*)pool_alloc(sizeof(ChessGameWrapper));
     ChessGameWrapper* w = (ChessGameWrapper*)chess_platform_alloc(sizeof(ChessGameWrapper), 16);    // TODO fix alignment
+
+    uint32_t seed;
 
     if (!w) return NULL;
 
     memset(w, 0, sizeof(ChessGameWrapper));
 
-    rng_seed(&w->rng, 0x5457494Cu);
+    //rng_seed(&w->rng, 0x5457494Cu);
+    seed = chess_generate_seed();
+    rng_seed(&w->rng, seed);
 
     // GAME CONFIG
     ChessGameConfig game_cfg =
     {
         .grid_width  = 8,
         .grid_height = 8,
-        .rng_seed    = 0,
+        //.rng_seed    = 0,
+        .rng_seed = seed,
     };
 
     w->game = chess_game_create(&game_cfg);
@@ -2310,14 +2349,17 @@ GameStateInterface* create_chess_game_state(void)
 //TODO
 GameStateInterface* create_chess_game_state_net(ChessNetConnection* net, bool i_am_white)
 {
-    // ChessGameWrapper* w = (ChessGameWrapper*)pool_alloc(sizeof(ChessGameWrapper));
     ChessGameWrapper* w = (ChessGameWrapper*)chess_platform_alloc(sizeof(ChessGameWrapper), 16); // TODO
+
+    uint32_t seed;
 
     if (!w) return NULL;
 
     memset(w, 0, sizeof(ChessGameWrapper));
 
-    rng_seed(&w->rng, 0x5457494Cu);
+    //rng_seed(&w->rng, 0x5457494Cu);
+    seed = chess_generate_seed();
+    rng_seed(&w->rng, seed);
 
     ChessGameConfig game_cfg =
     {

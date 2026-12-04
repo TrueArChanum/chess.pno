@@ -391,3 +391,13 @@ void chess_surface_blit_key(const uint8_t *src, ChessSurface *dst, int32_t dst_x
 
     chess_video_blit8_key(dst->pixels + (uint32_t)dst_y * dst->pitch + (uint32_t)((int64_t)dst_x + left), src + (uint32_t)left, transparent, (uint32_t)(right - left));
 }
+
+bool chess_platform_request_exit(void)
+{
+    const KernelServices *services = g_chess_platform.services;
+
+    if (services == NULL || services->request_exit == NULL)
+        return false;
+
+    return services->request_exit(services->context) == 0;
+}

@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define PNO_ABI_VERSION_MAJOR       1u
-#define PNO_ABI_VERSION_MINOR       6u      // WARNING + NOTE: "outdated" Games wont run and Return a init Error -2!
+#define PNO_ABI_VERSION_MINOR       7u      // WARNING + NOTE: "outdated" Games wont run and Return a init Error -2!
 #if defined(__i386__)
 #define PNO_ABI_CALL                __attribute__((cdecl))
 #else
@@ -65,6 +65,9 @@
 
 #define PNO_CAP_VIDEO_ACCEL         0x00000400u
 #define PNO_SERVICE_VIDEO_ACCEL     10u
+
+#define PNO_CAP_APP_EXIT            0x00000800u
+#define PNO_SERVICE_APP_EXIT        11u
 
 // Chess
 enum {
@@ -192,6 +195,8 @@ typedef void (PNO_ABI_CALL *PNO_VideoFill8Fn)(void *context, uint8_t *dst, uint8
 typedef void (PNO_ABI_CALL *PNO_VideoBlit8Fn)(void *context, uint8_t *dst, const uint8_t *src, uint32_t pixels);
 typedef void (PNO_ABI_CALL *PNO_VideoBlit8KeyFn)(void *context, uint8_t *dst, const uint8_t *src, uint8_t transparent, uint32_t pixels);
 
+typedef int32_t (PNO_ABI_CALL *PNO_RequestExitFn)(void *context);
+
 typedef struct KernelServices
 {
     uint32_t struct_size;
@@ -236,6 +241,8 @@ typedef struct KernelServices
     PNO_VideoFill8Fn video_fill8;
     PNO_VideoBlit8Fn video_blit8;
     PNO_VideoBlit8KeyFn video_blit8_key;
+
+    PNO_RequestExitFn request_exit;
 
 } KernelServices;
 

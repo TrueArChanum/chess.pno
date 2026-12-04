@@ -87,4 +87,6 @@ void chess_platform_free(void *ptr);
 bool chess_platform_audio_asset_play(const char *name, uint32_t flags);
 bool chess_platform_audio_asset_stop(const char *name, uint32_t flags);
 
+bool chess_platform_request_exit(void);
+
 #endif

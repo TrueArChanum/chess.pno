@@ -146,7 +146,7 @@ static void render(GameStateInterface* self)
         draw_button(&s->btn_host_game, false);
         draw_button(&s->btn_join_game, false);
 
-        chess_renderer_draw_text(RENDERER_LAYER_TEXT, "ESC to go back", LEFT_X, TOP_Y + 120, (RendererColor){200, 200, 200, 255});
+        chess_renderer_draw_text(RENDERER_LAYER_TEXT, "SPACE to go back", LEFT_X, TOP_Y + 120, (RendererColor){200, 200, 200, 255});
     }
 
     else if (s->menu_mode == INTRO_MENU_NET_HOST_WAIT)
@@ -158,7 +158,7 @@ static void render(GameStateInterface* self)
 
         chess_renderer_draw_text(RENDERER_LAYER_TEXT, "Waiting for friend to connect.", LEFT_X, TOP_Y + 70, (RendererColor){200, 200, 200, 255});
 
-        chess_renderer_draw_text(RENDERER_LAYER_TEXT, "Press ESC to cancel.", LEFT_X, TOP_Y + 100, (RendererColor){200, 200, 200, 255});
+        chess_renderer_draw_text(RENDERER_LAYER_TEXT, "Press SPACE to cancel.", LEFT_X, TOP_Y + 100, (RendererColor){200, 200, 200, 255});
 
     }
     else if (s->menu_mode == INTRO_MENU_NET_JOIN_IP)
@@ -172,7 +172,7 @@ static void render(GameStateInterface* self)
 
         draw_button(&s->btn_connect, false);
 
-        chess_renderer_draw_text(RENDERER_LAYER_TEXT, "Press ESC to go back", LEFT_X, TOP_Y + 120, (RendererColor){200, 200, 200, 255});
+        chess_renderer_draw_text(RENDERER_LAYER_TEXT, "Press SPACE to go back", LEFT_X, TOP_Y + 120, (RendererColor){200, 200, 200, 255});
     }
 
     renderer_draw_cursor(input_mouse_x() / SCALE, input_mouse_y() / SCALE);
@@ -316,6 +316,13 @@ static void update(GameStateInterface *self, uint32_t dt)
 
     if (s == NULL)  return;
 
+    // Terminate the game.
+    if (input_pressed(INPUT_BUTTON_ESCAPE))
+    {
+        (void)chess_platform_request_exit();
+        return;
+    }
+
     if (s->ignore_first_update)
     {
         s->ignore_first_update = false;
@@ -325,7 +332,8 @@ static void update(GameStateInterface *self, uint32_t dt)
     mx = input_mouse_x();
     my = input_mouse_y();
 
-    if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+    // if (input_pressed(INPUT_BUTTON_ESCAPE) || input_pressed(INPUT_BUTTON_CANCEL))
+    if (input_pressed(INPUT_BUTTON_SPACE))
     {
         if (s->menu_mode == INTRO_MENU_NET_JOIN_IP)
         {
@@ -512,7 +520,7 @@ static void update(GameStateInterface *self, uint32_t dt)
     }
 }
 
-
+//TODO scavenge Networking
 // static void update(GameStateInterface* self, uint32_t dt)
 // {
 //     (void)dt;
@@ -885,21 +893,17 @@ static void intro_on_exit(GameStateInterface* self)
             {
                 ChessGameWrapper* w = (ChessGameWrapper*)game;
 
-                w->ai_plays_white = (s->side == INTRO_SIDE_BLACK);
-                w->ai_plays_black = (s->side == INTRO_SIDE_WHITE);
-
                 if (s->side == INTRO_SIDE_RANDOM)
                 {
-                    if (rng_bool(&world_rng))
-                    {
-                        w->ai_plays_white = true;
-                        w->ai_plays_black = false;
-                    }
-                    else
-                    {
-                        w->ai_plays_white = false;
-                        w->ai_plays_black = true;
-                    }
+                    bool ai_white = rng_bool(&w->rng);
+
+                    w->ai_plays_white = ai_white;
+                    w->ai_plays_black = !ai_white;
+                }
+                else
+                {
+                    w->ai_plays_white = (s->side == INTRO_SIDE_BLACK);
+                    w->ai_plays_black = (s->side == INTRO_SIDE_WHITE);
                 }
             }
         }
@@ -928,18 +932,8 @@ static void intro_on_exit(GameStateInterface* self)
     chess_platform_free(s);
 }
 
-//DE-BUG
-// #include "kprintf.h"
-
 GameStateInterface* create_chess_intro_state(GameStateManager* mgr)
 {
-
-    //DE-BUG
-    // PoolStats before, after;
-    // pool_get_stats(&before);
-    //DE-BUG
-
-    // ChessIntroState* s = (ChessIntroState*)pool_alloc(sizeof(ChessIntroState));
     ChessIntroState* s = (ChessIntroState*)chess_platform_alloc(sizeof(ChessIntroState), 16);   //TODO fix Alignment
 
     if (!s) return NULL;
@@ -997,12 +991,6 @@ GameStateInterface* create_chess_intro_state(GameStateManager* mgr)
     s->base.on_exit      = intro_on_exit;
     s->base.is_finished  = intro_is_finished;
     s->base.finished     = false;
-
-    //DE-BUG
-    // pool_get_stats(&after);
-    // kprintf("CHESS mem Intro: %u bytes\n", (uint32_t)(after.allocated_bytes - before.allocated_bytes));
-    //NOTE: CHESS mem Intro: 400 bytes
-    //DE-BUG
 
     return (GameStateInterface*)s;
 }

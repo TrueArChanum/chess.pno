@@ -58,6 +58,9 @@ PNO_ABI_Status PNO_ABI_ValidateServices(const KernelServices *services)
         || services->video_fill8 == NULL || services->video_blit8 == NULL || services->video_blit8_key == NULL))
         return PNO_ABI_ERR_CALLBACKS;
 
+    if ((services->capabilities & PNO_CAP_APP_EXIT) != 0u && (services->struct_size < PNO_FIELD_END(KernelServices, request_exit) || services->request_exit == NULL))
+        return PNO_ABI_ERR_CALLBACKS;
+
     return PNO_ABI_OK;
 }
 

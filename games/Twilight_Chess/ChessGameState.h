@@ -128,7 +128,7 @@ typedef struct
     uint32_t net_disconnect_start_ms;   // when we first noticed it
     uint32_t net_grace_ms;              // how long we tolerate it
 
-    RNG rng;
+    RNG rng;    // 🎲
 
 } ChessGameWrapper;
 

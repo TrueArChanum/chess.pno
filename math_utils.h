@@ -97,7 +97,7 @@ static inline uint32_t rng_range(RNG *rng, uint32_t max)
 // ⚔️ Generate a random boolean (e.g. hit/miss, crit yes/no)
 static inline int rng_bool(RNG *rng)
 {
-    return rng_next(rng) & 1;
+    return (int)(rng_next(rng) >> 31);
 }
 
 // 🎲 Generate a float in [0, 1)
