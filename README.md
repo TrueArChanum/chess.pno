@@ -51,6 +51,7 @@ Toggle AI difficulty via F6 Key:
 - Cybertronic Computer
 - Moleculartronic Computer
 - Quantumtronic Computer
+- Singularitronic Computer (! high CPU load !)
   
   //WARNING: only use higher settings if u actually own a powerful Computer... and not a Toaster!
   Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
