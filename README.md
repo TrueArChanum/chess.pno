@@ -1,6 +1,6 @@
 # ♟️ chess.pno
 
-//NOTE: 🏗️ UNDER CONSTRUCTION! 🚧
+> //NOTE: 🏗️ UNDER CONSTRUCTION! 🚧
 
 **Twilight_Chess** was once a Part of "Optolith Engine"; now it is packaged as a Penetrizzel Native Object (.pno).
 
@@ -53,8 +53,8 @@ Toggle AI difficulty via F6 Key:
 - Quantumtronic Computer
 - Singularitronic Computer (! high CPU load !)
   
-  //WARNING: only use higher settings if u actually own a powerful Computer... and not a Toaster!
-  Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
+> //WARNING: only use higher settings if u actually own a powerful Computer... and not a Toaster!
+> Otherwise u might encounter a "brief" hang up/Freeze, while the AI is "thinking"...
 
 Un-do move via F7 Key. (SPAM IT, if AI interferes...)
 
@@ -76,7 +76,7 @@ bash
 ./build_chess.sh
 ```
 
-//TODO:
+> //TODO:
 Build instructions:
 
 ## don't forget to make the "build_chess.sh" executable!
@@ -96,7 +96,7 @@ is the important file.
 ## U need to copy this file into the PNO folder of Penetrizzel:
 /Penetrizzel/Kernel/PNO ⛧ ls
 chess.pno  clown.pno  wurm.pno
-//TODO not yet available...
+> //TODO not yet available...
 
 ---
 
