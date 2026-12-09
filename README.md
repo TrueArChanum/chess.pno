@@ -114,6 +114,12 @@ Penetrizzel is a work in progress.
 
 ---
 
+### Credits ❤️‍🔥
+
+- [CREDITS.txt](games/CREDITS.txt)
+
+---
+
 ### License files
 
 - [LICENSE.txt](games/LICENSE.txt)
