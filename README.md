@@ -116,7 +116,7 @@ Penetrizzel is a work in progress.
 
 ### Credits ❤️‍🔥
 
-- [CREDITS.txt](games/CREDITS.txt)
+- [CREDITS.txt](https://github.com/TrueArChanum/chess.pno/blob/main/games/Twilight_Chess/CREDITS.txt)
 
 ---
 
